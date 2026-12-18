@@ -24,7 +24,22 @@ end
 local opened: { [string]: number } = {}
 
 local function open_key(host: string, target_key: string): string
-	return host .. "\0" .. target_key
+	return string.lower(host) .. "\0" .. target_key
+end
+
+-- Maps a Hermes pane's list file (`.../panes/<id>.prs.json`) to the same key `open_list` uses
+-- (`pane:<id>`), so opening via Cmd+K and clicking the PR pill never spawn duplicate blocks.
+local function canonical_target(path: string): string
+	local pane_id = string.match(string.lower(path), "/panes/(%d+)%.prs%.json$")
+	return if pane_id then "pane:" .. pane_id else path
+end
+
+local function is_current_host(req_host: string, current: ManagedHost): boolean
+	if req_host == "" then
+		return true
+	end
+	local h = string.lower(req_host)
+	return h == string.lower(current.name) or (h == "local" and current.kind == "local")
 end
 
 -- Focuses the block showing `target_key` on `host`, or opens one to the right of `target`; its pane.
@@ -50,7 +65,7 @@ local function open_list(cx: WindowCx)
 	-- From a local Hermes pane: a block for its session's pull requests, to its right.
 	local list = if focused and host.kind == "local" then hermes_list(focused) else nil
 	if focused and list then
-		show_list(cx, host.name, list, { list }, focused)
+		show_list(cx, host.name, canonical_target(list), { list }, focused)
 		return
 	end
 	-- From a remote host (e.g. VM): the window cannot stat the remote filesystem, so hand the
@@ -88,9 +103,10 @@ tern.route.open(function(req: OpenRequest, cx: WindowCx): RouteDecision?
 		return nil
 	end
 	local current = cx.hosts:current()
+	local host_key = if req.host == "" then current.name else req.host
 	-- Only use `cx:new_block` when the file lives on the window's current host; otherwise let Tern
 	-- open the block directly on `req.host`.
-	if (req.host == "" or req.host == current.name) and show_list(cx, req.host, req.path, { req.path }, cx.session:focused()) then
+	if is_current_host(req.host, current) and show_list(cx, host_key, canonical_target(req.path), { req.path }, cx.session:focused()) then
 		return { handled = true }
 	end
 	return { block = KIND, args = { req.path } }
