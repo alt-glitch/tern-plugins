@@ -11,3 +11,4 @@ styles = ["prs.css"]
 [[blocks]]
 id = "list"
 title = "Pull requests"
+files = ["*.prs.json"]

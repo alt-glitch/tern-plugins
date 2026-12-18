@@ -714,6 +714,32 @@ local function list_key(state: State, key: Key, cx: BlockCx): boolean
 	return true
 end
 
+-- Resolves a Hermes pane's list file on this host (used when a remote window passes `--pane=<id>`).
+local function hermes_list_path(pane_id: string): string?
+	local home = tern.getenv("HERMES_HOME") or ""
+	if home == "" then
+		local user = tern.getenv("HOME")
+		if not user or user == "" then
+			return nil
+		end
+		home = user .. "/.hermes"
+	end
+	local path = home .. "/plugin-data/hermes-tern/panes/" .. pane_id .. ".prs.json"
+	return if tern.fs.exists(path) then path else nil
+end
+
+local function resolve_list_arg(arg: string?): ListFile?
+	if type(arg) ~= "string" or arg == "" then
+		return nil
+	end
+	local pane_id = string.match(arg, "^%-%-pane=(%d+)$")
+	if pane_id then
+		local path = hermes_list_path(pane_id)
+		return if path then read_file(path) else nil
+	end
+	return read_file(arg)
+end
+
 -- ── The block ─────────────────────────────────────────────────────────────────────────────────
 
 tern.block.define("list", {
@@ -723,7 +749,7 @@ tern.block.define("list", {
 			retire(previous)
 		end
 		local was = if type(saved) == "table" then saved else {}
-		local file = if args and type(args[1]) == "string" then read_file(args[1]) else nil
+		local file = resolve_list_arg(if args then args[1] else nil)
 		local state: State = {
 			cx = cx,
 			lists = {},
