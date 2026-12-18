@@ -10,6 +10,12 @@ local TIMEOUT_MS = 30 * 1000
 -- `gh` by name first, then where package managers put it: a daemon started by launchd or
 -- systemd often has a PATH without those directories.
 local CANDIDATES = { "gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/home/linuxbrew/.linuxbrew/bin/gh", "/usr/bin/gh" }
+do
+	local home = tern.getenv("HOME")
+	if home and home ~= "" then
+		table.insert(CANDIDATES, home .. "/.local/bin/gh")
+	end
+end
 
 -- Why a call failed: `missing` (no gh), `auth` (gh is not signed in) or `failed`.
 export type Problem = { kind: string, text: string, detail: string? }
