@@ -49,6 +49,7 @@ type ListFile = {
 	refs: { pr.Ref },
 	selected: string?,
 	opened_at: number?,
+	open_via: string?,
 	cwd: string?,
 	tab: string?,
 	guides: { [string]: pr.Guide },
@@ -285,6 +286,7 @@ local function read_file(path: string): ListFile?
 		refs = refs,
 		selected = if util.str(data.selected) ~= "" then string.lower(util.str(data.selected)) else nil,
 		opened_at = if type(data.opened_at) == "number" then data.opened_at else nil,
+		open_via = if util.str(data.open_via) ~= "" then string.lower(util.str(data.open_via)) else nil,
 		cwd = if string.sub(util.str(data.cwd), 1, 1) == "/" then util.str(data.cwd) else nil,
 		tab = if util.str(data.tab) ~= "" then string.lower(util.str(data.tab)) else nil,
 		guides = guides,
@@ -877,3 +879,35 @@ tern.block.define("list", {
 		}
 	end,
 })
+
+-- Bridges PR-pill clicks from programs on headless remote hosts (where `tern open` falls back to
+-- opening raw JSON because no local desktop window takes daemon opens). When a pane writes a fresh
+-- `opened_at` with `open_via = "effect"` into `<pane>.prs.json` and pulses OSC 1 (icon title),
+-- `cx:open(path)` delivers the open as a host effect to attached remote windows so their
+-- `tern.route.open` runs.
+local EFFECT_WINDOW_S = 15
+local last_effect_open: { [number]: number } = {}
+
+tern.on("title", function(ev: TitleEvent, cx: EffectCx)
+	local path = hermes_list_path(tostring(ev.pane))
+	if not path then
+		return
+	end
+	local file = read_file(path)
+	if not file or file.open_via ~= "effect" or not file.opened_at then
+		return
+	end
+	if last_effect_open[ev.pane] == file.opened_at then
+		return
+	end
+	last_effect_open[ev.pane] = file.opened_at
+	local opened_s = if file.opened_at >= 1e12 then file.opened_at / 1000 else file.opened_at
+	if math.abs(os.time() - opened_s) > EFFECT_WINDOW_S then
+		return
+	end
+	cx:open(path)
+end)
+
+tern.on("pane_exited", function(ev: PaneExitedEvent, _cx: EffectCx)
+	last_effect_open[ev.pane] = nil
+end)
